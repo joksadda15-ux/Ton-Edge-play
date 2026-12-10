@@ -11,6 +11,7 @@ import { detectBotPattern, lockForBotPattern, AD_CLAIM_HISTORY_KEEP } from '../l
 import { trapHit, decoyFieldsIn } from '../lib/traps.js';
 import { humanNeeded } from '../lib/humanCheck.js';
 import { AD_SAFETY_DAYS } from '../lib/adCleanup.js';
+import { getCfg } from '../lib/settings.js';
 
 // ===== EDIT HERE: farm settings (50,000 MM$ = $1) =====
 // hours = how often you can claim, reward = MM$ per claim, price = MM$ to buy (0 = free)
@@ -45,7 +46,8 @@ const freshSlots = (old) =>
     nextClaimAt: null, // null = ready to claim now
   }));
 
-const view = (farm) => ({
+// rewards = per-farm MM$ reward from the admin settings (⚙️ Settings in the admin panel); the numbers in FARMS above are only the fallback
+const view = (farm, rewards) => ({
   now: Date.now(),
   farms: FARMS.map((f, i) => {
     const s = farm.slots[i] || {};
@@ -53,7 +55,7 @@ const view = (farm) => ({
       id: i,
       name: f.name,
       hours: f.hours,
-      reward: f.reward,
+      reward: (rewards && rewards[i] != null ? rewards[i] : f.reward),
       price: f.price,
       unlocked: !!s.unlocked,
       readyAt: s.nextClaimAt ? new Date(s.nextClaimAt).getTime() : 0,
@@ -84,7 +86,7 @@ export default async function handler(req, res) {
     );
     user = await users.findOne({ telegramId: tgId });
   }
-  if (req.method === 'GET') return res.status(200).json({ success: true, farm: view(user.farm2) });
+  if (req.method === 'GET') return res.status(200).json({ success: true, farm: view(user.farm2, (await getCfg(db)).farmRewards) });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const { action } = req.body || {};
@@ -93,7 +95,8 @@ export default async function handler(req, res) {
   if (decoys.length) { await trapHit(db, tgId, 'tampered_request', `farm: ${decoys.join(',')}`); return res.status(400).json({ error: 'Bad request' }); }
   const i = parseInt(req.body?.slot, 10);
   if (!(i >= 0 && i < N)) { await trapHit(db, tgId, 'bad_farm_slot', String(req.body?.slot)); return res.status(400).json({ error: 'Invalid farm' }); }
-  const cfg = FARMS[i];
+  const C = await getCfg(db);
+  const cfg = { ...FARMS[i], reward: C.farmRewards[i] ?? FARMS[i].reward };
   const p = `farm2.slots.${i}`;
 
   // ── buy a farm ──────────────────────────────────────────────
@@ -106,7 +109,7 @@ export default async function handler(req, res) {
     if (!r.modifiedCount) return res.status(400).json({ error: 'Not enough MM$ (or already bought)' });
     user = await users.findOne({ telegramId: tgId });
     await refCheck(db, user); // referral milestone: friend unlocked 5 farms
-    return res.status(200).json({ success: true, balance: user.egBalance, farm: view(user.farm2) });
+    return res.status(200).json({ success: true, balance: user.egBalance, farm: view(user.farm2, (await getCfg(db)).farmRewards) });
   }
 
   // ── claim step 1: tap → server checks the farm is ready and signs a start token ──
@@ -198,9 +201,9 @@ export default async function handler(req, res) {
       for (const k of stale) unset[`adTasks.${k}`] = '';
       await users.updateOne({ telegramId: tgId }, { $unset: unset });
     }
-    return res.status(200).json({ success: true, reward: cfg.reward, balance: updated.egBalance, farm: view(updated.farm2) });
+    return res.status(200).json({ success: true, reward: cfg.reward, balance: updated.egBalance, farm: view(updated.farm2, C.farmRewards) });
   }
 
   await trapHit(db, tgId, 'unknown_action', `farm: ${String(action).slice(0, 40)}`); // 🪤 the app only sends unlock / start / claim
   return res.status(400).json({ error: 'Unknown action' });
-        }
+    }
