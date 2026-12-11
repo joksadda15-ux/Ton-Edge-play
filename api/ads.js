@@ -69,7 +69,7 @@ async function handleS2S(req, res) {
   if (!safeEq(req.query.secret || '', secret)) return res.status(403).json({ error: 'forbidden' });
   // Adsun calls:  /api/ads?s2s=1&provider=adsun&secret=...&userid=[userId]&block=[blockId]   (the network is found from the block id)
   const network = req.query.provider === 'adsun'
-    ? (ADSUN_BLOCKS[String(req.query.block || req.query.blockId || '')] || '')
+    ? (ADSUN_BLOCKS[String(req.query.block || req.query.blockId || '').replace(/\D/g, '')] || '')
     : String(req.query.network || '');
   const cfg = AD_NETWORKS[network];
   if (!cfg || !cfg.s2s) return res.status(400).json({ error: 'invalid_network' });
@@ -231,4 +231,4 @@ export default async function handler(req, res) {
     console.error('ads.js error:', err);
     return res.status(500).json({ error: 'Server error' });
   }
-            }
+        }
