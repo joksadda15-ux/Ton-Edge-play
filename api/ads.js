@@ -11,6 +11,7 @@ import { detectBotPattern, lockForBotPattern, AD_CLAIM_HISTORY_KEEP } from '../l
 import { trapHit, decoyFieldsIn } from '../lib/traps.js';
 import { humanNeeded } from '../lib/humanCheck.js';
 import { AD_SAFETY_DAYS } from '../lib/adCleanup.js';
+import { getCfg } from '../lib/settings.js';
 
 // Anti-cheat (ported from NEWTUBE): the app must call action:'start' when an ad is tapped; the server signs
 // the start time. A claim is only paid if the signed token is genuine, one-time, fresh, and the ad was on screen long enough.
@@ -23,7 +24,7 @@ const signStart = (tgId, network, t) =>
 
 // Play → Ad Tasks. Each network has its own daily watch limit and MM$
 // reward per ad (50,000 MM$ = $1). Counters reset every day at Bangladesh midnight (bdTodayKey).
-const AD_NETWORKS = {
+export const AD_NETWORKS = {   // reward / limit written here are the defaults; the admin panel (📺 Ad Rewards) can override them live
   gigapub:       { label: 'GigaPub Ads',        limit: 5,  reward: 10 },
   adsgram_init:  { label: 'AdsGram Ads',        limit: 5,  reward: 10 },
 
@@ -44,6 +45,13 @@ const AD_NETWORKS = {
   //   same URL there and add  ADSUN_INIT_S2S=1  to /opt/tonedge/.env  → then it is confirmed by Adsun's server too.
   adsun_init:   { label: 'Watch ads',          limit: 10, reward: 10, minWatch: 4, noView: true, tokenMaxAge: 900, s2s: process.env.ADSUN_INIT_S2S === '1' },
   // =====================================================================================
+};
+// reward / daily limit = admin-panel override if one was set, otherwise the numbers above
+const effCfg = (network, C) => {
+  const base = AD_NETWORKS[network];
+  if (!base) return base;
+  const o = (C && C.adCfg && C.adCfg[network]) || {};
+  return { ...base, ...(o.reward != null ? { reward: o.reward } : {}), ...(o.limit != null ? { limit: o.limit } : {}) };
 };
 // Adsun block id → our network name (used by the Adsun reward callback)
 const ADSUN_BLOCKS = { '50479': 'adsun_reward', '50480': 'adsun_task', '50481': 'adsun_init' };
@@ -114,13 +122,14 @@ export default async function handler(req, res) {
 
     if (req.method === 'GET') {
       const watchedToday = user.adTasks?.[today] || {};
-      const status = Object.entries(AD_NETWORKS).map(([key, cfg]) => ({
+      const C0 = await getCfg(db);
+      const status = Object.keys(AD_NETWORKS).map((key) => { const cfg = effCfg(key, C0); return {
         network: key,
         label: cfg.label,
         reward: cfg.reward,
         limit: cfg.limit,
         watched: watchedToday[key] || 0,
-      }));
+      }; });
       return res.status(200).json({ success: true, networks: status });
     }
 
@@ -129,7 +138,7 @@ export default async function handler(req, res) {
     const { network, action, startTime, signature, viewMs } = req.body;
     const decoys = decoyFieldsIn(req.body); // 🪤 the app never sends a reward / amount field with an ad
     if (decoys.length) { await trapHit(db, tgId, 'tampered_request', `ads: ${decoys.join(',')}`); return res.status(400).json({ error: 'Bad request' }); }
-    const cfg = AD_NETWORKS[network];
+    const cfg = effCfg(network, await getCfg(db));
     if (!cfg) { await trapHit(db, tgId, 'bad_ad_network', String(network).slice(0, 40)); return res.status(400).json({ error: 'Invalid network' }); }
     if (user.accountLocked) return res.status(403).json({ error: 'account_locked' });
     if (humanNeeded(user, 'claim')) return res.status(403).json({ error: 'human_check_required' }); // 🧑 bot fighter
