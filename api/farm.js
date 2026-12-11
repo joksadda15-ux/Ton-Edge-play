@@ -23,7 +23,14 @@ const FARMS = [
   { name: 'Farm 5', hours: 16, reward: 300, price: 6000 },
   { name: 'Farm 6', hours: 24, reward: 500, price: 15000 },
 ];
-const AD_NETWORKS = ['adsgram_block', 'gigapub', 'adsgram_init'];
+const AD_NETWORKS = ['adsgram_block', 'gigapub', 'adsgram_init', 'adsun_init'];
+// Which ad a farm claim needs:
+//   Farm 1-3 (small farms)  → a short interstitial ("init") ad:  AdsGram first, Adsun if AdsGram has none
+//   Farm 4-6 (big farms)    → a big rewarded video ad: AdsGram block (S2S) or GigaPub (an interstitial is only the fallback when no video ad exists)
+const SMALL_FARMS = 3;
+const NETWORKS_FOR = (slot) => (slot < SMALL_FARMS ? ['adsgram_init', 'adsun_init'] : ['adsgram_block', 'gigapub', 'adsgram_init', 'adsun_init']);
+// Adsun interstitials can be shorter than 10 s, so they need a smaller minimum watch time
+const minWatchFor = (network) => (network === 'adsun_init' ? 4 : MIN_WATCH_SECONDS);
 // AdsGram block ad = S2S: paid only after AdsGram's own server confirmed the ad (credit saved by api/ads.js, network 'daily_adsgram')
 const S2S_NETWORK = 'daily_adsgram';
 const s2sOn = (network) => network === 'adsgram_block' && !!process.env.ADSGRAM_S2S_SECRET;
@@ -122,7 +129,7 @@ export default async function handler(req, res) {
     if (Date.now() < readyAt) return res.status(400).json({ error: 'Not ready yet' });
 
     const network = req.body?.network;
-    if (!AD_NETWORKS.includes(network)) return res.status(400).json({ error: 'Invalid network' });
+    if (!AD_NETWORKS.includes(network) || !NETWORKS_FOR(i).includes(network)) return res.status(400).json({ error: 'Invalid network' });
     const tokenKey = `farm${i}:${network}`;
 
     if (action === 'start') {
@@ -138,9 +145,10 @@ export default async function handler(req, res) {
     const elapsed = (Date.now() - startNum) / 1000;
     if (!(elapsed >= 0)) return res.status(400).json({ error: 'invalid_ad_token' });
     if (elapsed > TOKEN_MAX_AGE_SECONDS) return res.status(400).json({ error: 'ad_token_expired' });
-    if (elapsed < MIN_WATCH_SECONDS) return res.status(400).json({ error: 'watch_time_too_short' });
+    const MINW = minWatchFor(network);
+    if (elapsed < MINW) return res.status(400).json({ error: 'watch_time_too_short' });
     const viewSec = Number(viewMs) / 1000;
-    if (!Number.isFinite(viewSec) || viewSec < MIN_WATCH_SECONDS) return res.status(400).json({ error: 'watch_time_too_short' });
+    if (!Number.isFinite(viewSec) || viewSec < MINW) return res.status(400).json({ error: 'watch_time_too_short' });
     if (viewSec > elapsed + VIEW_TOLERANCE_SECONDS) return res.status(400).json({ error: 'invalid_view_time' });
     if (user.lastAdClaimAt && Date.now() - new Date(user.lastAdClaimAt).getTime() < COOLDOWN_SECONDS * 1000)
       return res.status(400).json({ error: 'ad_cooldown' });
@@ -206,4 +214,4 @@ export default async function handler(req, res) {
 
   await trapHit(db, tgId, 'unknown_action', `farm: ${String(action).slice(0, 40)}`); // 🪤 the app only sends unlock / start / claim
   return res.status(400).json({ error: 'Unknown action' });
-    }
+      }
