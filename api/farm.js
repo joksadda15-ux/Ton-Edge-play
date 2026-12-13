@@ -23,14 +23,13 @@ const FARMS = [
   { name: 'Farm 5', hours: 16, reward: 300, price: 6000 },
   { name: 'Farm 6', hours: 24, reward: 500, price: 15000 },
 ];
-const AD_NETWORKS = ['adsgram_block', 'gigapub', 'adsgram_init', 'adsun_init'];
+const AD_NETWORKS = ['adsgram_block', 'gigapub', 'adsgram_init'];
 // Which ad a farm claim needs:
-//   Farm 1-3 (small farms)  → a short interstitial ("init") ad:  AdsGram first, Adsun if AdsGram has none
+//   Farm 1-3 (small farms)  → a short interstitial ("init") ad:  AdsGram
 //   Farm 4-6 (big farms)    → a big rewarded video ad: AdsGram block (S2S) or GigaPub (an interstitial is only the fallback when no video ad exists)
 const SMALL_FARMS = 3;
-const NETWORKS_FOR = (slot) => (slot < SMALL_FARMS ? ['adsgram_init', 'adsun_init'] : ['adsgram_block', 'gigapub', 'adsgram_init', 'adsun_init']);
-// Adsun interstitials can be shorter than 10 s, so they need a smaller minimum watch time
-const minWatchFor = (network) => (network === 'adsun_init' ? 4 : MIN_WATCH_SECONDS);
+const NETWORKS_FOR = (slot) => (slot < SMALL_FARMS ? ['adsgram_init'] : ['adsgram_block', 'gigapub', 'adsgram_init']);
+const minWatchFor = () => MIN_WATCH_SECONDS;
 // AdsGram block ad = S2S: paid only after AdsGram's own server confirmed the ad (credit saved by api/ads.js, network 'daily_adsgram')
 const S2S_NETWORK = 'daily_adsgram';
 const s2sOn = (network) => network === 'adsgram_block' && !!process.env.ADSGRAM_S2S_SECRET;
@@ -214,4 +213,4 @@ export default async function handler(req, res) {
 
   await trapHit(db, tgId, 'unknown_action', `farm: ${String(action).slice(0, 40)}`); // 🪤 the app only sends unlock / start / claim
   return res.status(400).json({ error: 'Unknown action' });
-      }
+                                                      }
