@@ -35,15 +35,6 @@ export const AD_NETWORKS = {   // reward / limit written here are the defaults; 
   daily_gigapub:      { label: 'GigaPub Ad',   limit: 10, reward: 20 },
   // Adsgram rewarded video (block id 37275)
   daily_adsgram:      { label: 'Adsgram Ad',   limit: 10, reward: 20, s2s: true },
-  // ===== ADSUN (adsun.io) — block ids come from the Adsun dashboard =====
-  // Watch Ads  (Reward block 50479):       15 per day, 20 MM$ each. Adsun's server confirms it (S2S) before we pay.
-  adsun_reward: { label: 'Watch Ads',          limit: 15, reward: 20, minWatch: 5, noView: true, tokenMaxAge: 1800, s2s: true },
-  // Claim Spacial Task (Task block 50480): 30 per day, 30 MM$ each. Adsun's server confirms it (S2S) before we pay.
-  adsun_task:   { label: 'Claim Spacial Task', limit: 30, reward: 30, minWatch: 3, noView: true, tokenMaxAge: 1800, s2s: true },
-  // Watch ads  (Interstitial block 50481): 10 per day, 10 MM$ each. Interstitial blocks have no reward callback, so by default
-  //   this one is only checked in the app (token + minimum time). If your Adsun interstitial block has a "Reward URL" field, paste the
-  //   same URL there and add  ADSUN_INIT_S2S=1  to /opt/tonedge/.env  → then it is confirmed by Adsun's server too.
-  adsun_init:   { label: 'Watch ads',          limit: 10, reward: 10, minWatch: 4, noView: true, tokenMaxAge: 900, s2s: process.env.ADSUN_INIT_S2S === '1' },
   // =====================================================================================
 };
 // reward / daily limit = admin-panel override if one was set, otherwise the numbers above
@@ -53,10 +44,6 @@ const effCfg = (network, C) => {
   const o = (C && C.adCfg && C.adCfg[network]) || {};
   return { ...base, ...(o.reward != null ? { reward: o.reward } : {}), ...(o.limit != null ? { limit: o.limit } : {}) };
 };
-// Adsun block id → our network name (used by the Adsun reward callback)
-const ADSUN_BLOCKS = { '50479': 'adsun_reward', '50480': 'adsun_task', '50481': 'adsun_init' };
-
-
 // ===== ADSGRAM S2S (server-to-server reward confirmation) =====
 // Adsgram calls  GET /api/ads?s2s=1&network=<network>&userid=[userId]&secret=<ADSGRAM_S2S_SECRET>  after a user finishes an ad.
 // We store one "credit". The app can only be paid for an Adsgram ad when a fresh credit from Adsgram exists for that user.
@@ -75,10 +62,7 @@ async function handleS2S(req, res) {
   const secret = process.env.ADSGRAM_S2S_SECRET;
   if (!secret) return res.status(503).json({ error: 's2s_not_configured' });
   if (!safeEq(req.query.secret || '', secret)) return res.status(403).json({ error: 'forbidden' });
-  // Adsun calls:  /api/ads?s2s=1&provider=adsun&secret=...&userid=[userId]&block=[blockId]   (the network is found from the block id)
-  const network = req.query.provider === 'adsun'
-    ? (ADSUN_BLOCKS[String(req.query.block || req.query.blockId || '').replace(/\D/g, '')] || '')
-    : String(req.query.network || '');
+  const network = String(req.query.network || '');
   const cfg = AD_NETWORKS[network];
   if (!cfg || !cfg.s2s) return res.status(400).json({ error: 'invalid_network' });
   const userid = String(req.query.userid || req.query.user || '');
